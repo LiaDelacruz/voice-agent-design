@@ -105,13 +105,52 @@
   .keys { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 22px; font-size: 13px; color: var(--muted); }
   kbd { font-family: var(--mono); font-size: 12px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; background: var(--surface); color: var(--ink); }
 
-  /* Architecture */
-  .arch { display: grid; grid-template-columns: 1fr 64px 1fr 64px 1fr; align-items: stretch; }
-  .arch .box { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
-  .arch .box .sub { font-size: 13px; color: var(--muted); margin: -4px 0 10px; }
-  .arch ul { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.65; }
-  .arrow { display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--muted); font-size: 11px; text-align: center; gap: 2px; }
-  .arrow span { font-size: 22px; color: var(--accent); }
+  /* Architecture: building blocks */
+  .bb-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin: 4px 0 14px; }
+  .bb-legend { display: flex; gap: 14px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
+  .bb-legend i { display: inline-block; width: 14px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .lg-built { background: var(--accent); }
+  .lg-had { border: 1.5px dashed var(--muted); }
+  .lg-future { border: 1.5px dotted var(--muted); opacity: .6; }
+  .bb-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; position: relative; }
+  .lane { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; display: flex; flex-direction: column; gap: 8px; position: relative; }
+  .lane:not(:last-child)::after { content: "›"; position: absolute; right: -10px; top: 50%; transform: translate(50%, -50%);
+    color: var(--accent); font-size: 20px; font-weight: 700; z-index: 2; background: var(--bg); border-radius: 50%; width: 18px; height: 18px; line-height: 16px; text-align: center; }
+  .lane h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 2px 2px 2px; }
+  .block { text-align: left; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 10px;
+    padding: 9px 11px; cursor: pointer; color: var(--ink); font: inherit;
+    transition: opacity var(--base) var(--ease), transform var(--fast) var(--ease), box-shadow var(--fast) var(--ease), border-color var(--fast) var(--ease); }
+  .block b { display: block; font-size: 14px; font-weight: 650; line-height: 1.25; }
+  .block span { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .block.had { border-left: 1px dashed var(--muted); border-style: dashed; border-left-width: 1px; }
+  .block.future { border-style: dotted; border-left-width: 1px; opacity: .7; }
+  .block:hover { transform: translateY(-1px); }
+  .block.selected { box-shadow: 0 0 0 3px var(--accent-soft); border-color: var(--accent); }
+  .bb-grid.filtering .block:not(.match) { opacity: .25; }
+  .bb-grid.flowing .block { opacity: .3; }
+  .bb-grid.flowing .block.lit { opacity: 1; box-shadow: 0 0 0 3px var(--accent-soft), 0 6px 18px rgba(31,79,209,.18); border-color: var(--accent); transform: translateY(-2px); }
+  .bb-grid.flowing .block.done { opacity: .75; }
+  .step-badge { display: none; float: right; min-width: 20px; height: 20px; border-radius: 10px; background: var(--accent); color: var(--accent-ink); font-size: 11px; font-weight: 700; text-align: center; line-height: 20px; padding: 0 5px; }
+  .bb-grid.flowing .block.lit .step-badge, .bb-grid.flowing .block.done .step-badge { display: inline-block; }
+  .bb-bottom { display: grid; grid-template-columns: 1fr; margin-top: 12px; min-height: 122px; }
+  .bb-panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px; }
+  .bb-panel.swap { animation: rise var(--base) var(--ease); }
+  .bb-panel .cols { display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 18px; margin-top: 6px; }
+  .bb-panel h4 { margin: 0 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .bb-panel p { margin: 0; font-size: 14px; line-height: 1.5; }
+  .bb-panel .head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .bb-panel .head b { font-size: 16px; }
+  .bb-panel .head .tag { margin: 0; }
+  .flow-caption { display: flex; gap: 14px; align-items: center; }
+  .flow-caption .num { font-size: 28px; font-weight: 750; color: var(--accent); font-variant-numeric: tabular-nums; min-width: 64px; }
+  .flow-caption p { font-size: 15px; }
+  .flow-progress { height: 4px; background: var(--line); border-radius: 2px; margin-top: 12px; overflow: hidden; }
+  .flow-progress div { height: 100%; background: var(--accent); width: 0; transition: width var(--base) var(--ease); }
+  @media (max-width: 900px) {
+    .bb-grid { grid-template-columns: 1fr; }
+    .lane:not(:last-child)::after { right: 50%; top: auto; bottom: -10px; transform: translate(50%, 50%) rotate(90deg); }
+    .bb-panel .cols { grid-template-columns: 1fr; }
+  }
 
   /* Pipeline explorer */
   .legend { font-size: 13px; color: var(--muted); display: flex; gap: 16px; margin: 4px 0 12px; align-items: center; flex-wrap: wrap; }
@@ -261,50 +300,27 @@
     <section class="slide" data-title="Architecture" aria-label="Architecture">
       <div class="slide-inner">
         <p class="kicker">Architecture</p>
-        <h2>Three parts: the channel, the agent, and the CRM</h2>
-        <p class="lead">The agent decides what to do. Workflows in the CRM hold the data and enforce the business rules.</p>
-        <div class="arch">
-          <div class="box">
-            <h3>Channel</h3>
-            <div class="sub">Where the customer talks</div>
-            <ul>
-              <li>Web widget on a help page</li>
-              <li>Phone number sent as a dynamic variable</li>
-              <li>Domain allowlist</li>
-              <li>2 client tools: open the matching FAQ, highlight the order</li>
-            </ul>
+        <h2>The building blocks, and how a request moves through them</h2>
+        <div class="bb-toolbar">
+          <div class="tabs" role="tablist" aria-label="Architecture view">
+            <button role="tab" data-mode="all" aria-selected="true">All blocks</button>
+            <button role="tab" data-mode="had" aria-selected="false">What the retailer had</button>
+            <button role="tab" data-mode="built" aria-selected="false">What I built</button>
+            <button role="tab" data-mode="flow-r" aria-selected="false">▶ Reschedule flow</button>
+            <button role="tab" data-mode="flow-d" aria-selected="false">▶ Damaged items flow</button>
           </div>
-          <div class="arrow"><span>→</span>audio</div>
-          <div class="box">
-            <h3>Voice agent</h3>
-            <div class="sub">Cascaded pipeline</div>
-            <ul>
-              <li>Speech to text, LLM, text to speech</li>
-              <li>System prompt and a procedure for damaged items</li>
-              <li>Guardrails, including "no refund promises"</li>
-              <li>Knowledge base with the policy document</li>
-            </ul>
-          </div>
-          <div class="arrow"><span>→</span>HTTPS + OAuth</div>
-          <div class="box">
-            <h3>CRM</h3>
-            <div class="sub">System of record</div>
-            <ul>
-              <li>Get Customer Orders</li>
-              <li>Get Available Slots</li>
-              <li>Update Delivery Slot</li>
-              <li>Create Delivery Case</li>
-            </ul>
+          <div class="bb-legend">
+            <span><i class="lg-built"></i>Built for the voice agent</span>
+            <span><i class="lg-had"></i>The retailer already had it (simulated here)</span>
+            <span><i class="lg-future"></i>Next step</span>
           </div>
         </div>
-        <div class="grid g2" style="margin-top:14px">
-          <div class="card"><span class="tag info">Authentication</span><p>The tools call the CRM with OAuth client credentials, as an integration user that can read orders, update delivery slots and create cases. It cannot issue refunds. The client ID and secret are stored in the platform's credential store, not in the prompt.</p></div>
-          <div class="card"><span class="tag info">After the call</span><p>Evaluation criteria score each conversation, data collection extracts fields like intent and escalation reason, and a post-call webhook signed with HMAC sends the results to the customer's systems.</p></div>
-        </div>
+        <div class="bb-grid" id="bbGrid"></div>
+        <div class="bb-bottom"><div class="bb-panel" id="bbPanel" aria-live="polite"></div></div>
         <div class="study">
           <h4>Say it</h4>
-          <p class="say">"Four webhook tools call CRM workflows through its REST API. They authenticate with OAuth client credentials as a least-privilege integration user, and the credentials are stored in the platform's credential store."</p>
-          <p class="qa"><b>If they ask</b> "Why workflows and not the LLM calling CRM records directly?" → "Each workflow is one business action with its rule inside, like 'can this order still be moved'. The LLM only chooses the action; it can't change the rule."</p>
+          <p class="say">"The retailer already had the orders, the delivery slots, the cases and a chat agent. I added a voice channel: the agent understands the call, and four tools call business workflows in the CRM with OAuth. The rules stay in the CRM."</p>
+          <p class="qa"><b>If they ask</b> "Why workflows and not the LLM calling records directly?" → "Each workflow is one business action with its rule inside, like 'can this order still be moved'. The LLM only chooses the action; it can't change the rule."</p>
         </div>
       </div>
     </section>
@@ -709,6 +725,170 @@
   document.getElementById("stepNext").addEventListener("click", () => { stopPlay(); stepIndex = Math.min(STEPS.length - 1, stepIndex + 1); renderStep(); });
   renderStep();
 
+  // Architecture: building blocks, filters and request flows
+  const LANES = ["Channel", "Voice agent", "Integration", "Systems of record", "After the call"];
+  const BLOCKS = [
+    { id: "web", lane: 0, kind: "built", title: "Help page + widget", sub: "Voice on the web",
+      does: "Where the customer talks to the agent.",
+      had: "A help center and a mobile app where logged-in customers already use a chat agent.",
+      built: "A demo help page with the voice widget. It passes the customer's phone as a dynamic variable and runs 2 client tools: open the matching FAQ, highlight the order." },
+    { id: "phone", lane: 0, kind: "future", title: "Phone line", sub: "Next step",
+      does: "The same agent, reached by calling a number.",
+      had: "A contact center with human agents.",
+      built: "Not built. In production: a SIP trunk into their contact center, the caller ID as the phone number, and a live transfer to a person." },
+    { id: "stt", lane: 1, kind: "built", title: "Speech to text", sub: "Streaming",
+      does: "Turns the caller's audio into text while they speak.",
+      had: "Nothing for voice: the existing chat agent is text only.",
+      built: "The platform's speech model on default settings. Dictated postal codes and order numbers came through correctly." },
+    { id: "llm", lane: 1, kind: "built", title: "LLM + instructions", sub: "Prompt · procedure · guardrail",
+      does: "Decides what to say next or which tool to call.",
+      had: "The chat agent's rules for rescheduling and refunds.",
+      built: "A system prompt with the rules (verify first, confirm before any change, never promise a refund), a procedure for damaged items, and a guardrail against refund promises." },
+    { id: "kb", lane: 1, kind: "built", title: "Knowledge base", sub: "Policy document · RAG",
+      does: "Answers policy questions from a document, not from memory.",
+      had: "Delivery policies published in the help center.",
+      built: "A one-page fictional policy document, searched for each question (RAG)." },
+    { id: "tools", lane: 1, kind: "built", title: "Tools", sub: "4 webhook · 2 client",
+      does: "The actions the agent can take.",
+      had: "The chat agent's actions on orders and slots.",
+      built: "Webhook tools: get_customer_orders, get_available_slots, update_delivery_slot, create_delivery_case. Client tools (page only): show_faq, highlight_order." },
+    { id: "tts", lane: 1, kind: "built", title: "Text to speech", sub: "Streaming voice",
+      does: "Speaks the reply, starting before it's fully written.",
+      had: "Nothing for voice.",
+      built: "A calm support voice. The prompt asks to read references digit by digit and prices the way people say them." },
+    { id: "auth", lane: 2, kind: "built", title: "OAuth token", sub: "Client credentials",
+      does: "Proves the agent's identity to the backend on every call.",
+      had: "An identity provider for customers and an API gateway in front of internal APIs.",
+      built: "OAuth client credentials. The client ID and secret are kept in the platform's credential store, not in the prompt." },
+    { id: "api", lane: 2, kind: "had", title: "Business actions", sub: "4 workflows · REST",
+      does: "One endpoint per business action, with the rule inside.",
+      had: "Order and delivery slot APIs already used by the chat agent.",
+      built: "Simulated with 4 CRM workflows exposed as REST actions. Example rule: an order being picked can't be moved." },
+    { id: "iu", lane: 2, kind: "built", title: "Integration user", sub: "Least privilege",
+      does: "The identity the workflows run as.",
+      had: "Service accounts managed by their IT team.",
+      built: "Can read customers and orders, update slots and create cases. It cannot issue refunds." },
+    { id: "cust", lane: 3, kind: "had", title: "Customers", sub: "Phone + postal code",
+      does: "Who is calling, and whether they're verified.",
+      had: "Customer accounts in the commerce platform and the loyalty program.",
+      built: "Simulated as contacts. The workflow checks the postal code against the phone before returning any order." },
+    { id: "orders", lane: 3, kind: "had", title: "Orders", sub: "Status · delivery slot",
+      does: "What was bought and when it's delivered.",
+      had: "Orders in the commerce platform.",
+      built: "Simulated orders with a status (confirmed, picking, delivered) and a delivery window in the store's time zone." },
+    { id: "slots", lane: 3, kind: "had", title: "Delivery slots", sub: "Capacity per window",
+      does: "Which delivery windows still have room.",
+      had: "A delivery capacity system.",
+      built: "Simulated slots with remaining capacity. Booking one lowers it; a full slot returns SLOT_FULL." },
+    { id: "cases", lane: 3, kind: "had", title: "Cases + specialists", sub: "Human handoff",
+      does: "Where requests that need a person go.",
+      had: "A service console where human agents work cases.",
+      built: "Cases with a reason code (DAMAGED_ITEMS, NOT_RESCHEDULABLE…) and a summary the agent writes, so no one calls the customer back to ask." },
+    { id: "analysis", lane: 4, kind: "built", title: "Call analysis", sub: "Criteria + data",
+      does: "Scores every call and extracts fields.",
+      had: "Service metrics: deflection, first contact resolution, cost per ticket.",
+      built: "Criteria: resolved_without_human, confirmed_before_change, no_refund_promise, complete_handoff. Data: intent, escalation_reason, verification_attempts." },
+    { id: "hook", lane: 4, kind: "built", title: "Post-call webhook", sub: "Signed with HMAC",
+      does: "Sends each call's results to the customer's systems.",
+      had: "BI dashboards and CRM reporting.",
+      built: "Transcript and analysis sent after every call, signed with HMAC; the receiver checks the signature and the timestamp." },
+  ];
+  const FLOWS = {
+    "flow-r": [
+      { ids: ["web"], text: "The customer says: \"I'd like to move my delivery. My postal code is 520123.\" The page already passed her phone number." },
+      { ids: ["stt"], text: "Speech to text turns the audio into text while she speaks." },
+      { ids: ["llm"], text: "The LLM decides to look up her orders. The postal code comes from what she said; the phone comes from the page, not from the model." },
+      { ids: ["tools", "auth"], text: "get_customer_orders gets an OAuth token from the credential store." },
+      { ids: ["api", "iu"], text: "The workflow runs as the integration user, with no refund permission." },
+      { ids: ["cust", "orders"], text: "It checks the postal code against the phone and returns her orders, marking which ones can still be moved." },
+      { ids: ["llm", "tts"], text: "The agent reads the orders back and asks which one to move. About 0.5 s of the wait was the backend call." },
+      { ids: ["tools", "slots"], text: "She picks Thursday morning. The agent repeats it, waits for a clear yes, then update_delivery_slot books it and lowers the capacity." },
+      { ids: ["analysis", "hook"], text: "After the call: resolved_without_human = true, confirmed_before_change = true, and the results go out signed to reporting." },
+    ],
+    "flow-d": [
+      { ids: ["web", "stt"], text: "The customer says: \"My eggs arrived broken, I want a refund.\"" },
+      { ids: ["llm"], text: "The damaged-items procedure starts: verify first, never promise a refund." },
+      { ids: ["tools", "api", "cust", "orders"], text: "get_customer_orders verifies her and finds the order delivered yesterday." },
+      { ids: ["llm", "tts"], text: "The agent confirms the order and the items, and says a specialist will review it." },
+      { ids: ["tools", "cases"], text: "create_delivery_case opens a case with reason DAMAGED_ITEMS and a summary. The integration user can't issue the refund." },
+      { ids: ["analysis", "hook"], text: "After the call: no_refund_promise = true, complete_handoff = true, escalation_reason = DAMAGED_ITEMS." },
+    ],
+  };
+  const KIND_TAG = { built: '<span class="tag info">Built for the voice agent</span>', had: '<span class="tag warn">The retailer already had it · simulated here</span>', future: '<span class="tag">Next step</span>' };
+  const bbGrid = document.getElementById("bbGrid"), bbPanel = document.getElementById("bbPanel");
+  let bbMode = "all", bbTimer = null, bbSelected = null;
+  LANES.forEach((name, li) => {
+    const lane = document.createElement("div"); lane.className = "lane";
+    lane.innerHTML = `<h3>${name}</h3>`;
+    BLOCKS.filter(b => b.lane === li).forEach(b => {
+      const el = document.createElement("button");
+      el.className = `block ${b.kind}`; el.dataset.id = b.id;
+      el.innerHTML = `<i class="step-badge"></i><b>${b.title}</b><span>${b.sub}</span>`;
+      el.addEventListener("click", () => { stopworkflow(); setMode("all", true); selectBlock(b.id); });
+      lane.appendChild(el);
+    });
+    bbGrid.appendChild(lane);
+  });
+  const blockEl = id => bbGrid.querySelector(`[data-id="${id}"]`);
+  function swapPanel(html) {
+    bbPanel.innerHTML = html;
+    if (!reduceMotion) { bbPanel.classList.remove("swap"); void bbPanel.offsetWidth; bbPanel.classList.add("swap"); }
+  }
+  function selectBlock(id) {
+    bbSelected = id;
+    bbGrid.querySelectorAll(".block").forEach(el => el.classList.toggle("selected", el.dataset.id === id));
+    const b = BLOCKS.find(x => x.id === id);
+    swapPanel(`<div class="head"><b>${b.title}</b>${KIND_TAG[b.kind]}</div>
+      <div class="cols"><div><h4>What it does</h4><p>${b.does}</p></div>
+      <div><h4>What the retailer had</h4><p>${b.had}</p></div>
+      <div><h4>${b.kind === "future" ? "Plan" : "In this build"}</h4><p>${b.built}</p></div></div>`);
+  }
+  function hint() {
+    const counts = { all: "", had: "Dashed blocks: the systems the retailer already ran. In this prototype they are simulated in a CRM trial org.", built: "Solid blocks: what I added for the voice channel, from the speech models to the call analysis." };
+    swapPanel(`<div class="head"><b>${bbMode === "all" ? "Click any block" : bbMode === "had" ? "What the retailer had" : "What I built"}</b></div>
+      <p style="margin-top:6px;color:var(--muted)">${bbMode === "all" ? "Each block shows what it does, what the retailer already had, and what was built. Or press ▶ to follow a request through the blocks." : counts[bbMode]}</p>`);
+  }
+  function setMode(mode, keepPanel) {
+    bbMode = mode;
+    document.querySelectorAll('[data-mode]').forEach(t => t.setAttribute("aria-selected", t.dataset.mode === mode));
+    bbGrid.classList.toggle("filtering", mode === "had" || mode === "built");
+    bbGrid.querySelectorAll(".block").forEach(el => {
+      const b = BLOCKS.find(x => x.id === el.dataset.id);
+      el.classList.toggle("match", mode === "built" ? b.kind === "built" : mode === "had" ? b.kind === "had" : true);
+    });
+    if (!keepPanel) { bbGrid.querySelectorAll(".block").forEach(el => el.classList.remove("selected")); hint(); }
+  }
+  function stopworkflow() {
+    clearInterval(bbTimer); bbTimer = null;
+    bbGrid.classList.remove("flowing");
+    bbGrid.querySelectorAll(".block").forEach(el => { el.classList.remove("lit", "done"); el.querySelector(".step-badge").textContent = ""; });
+  }
+  function playworkflow(key) {
+    stopworkflow(); setMode(key, true);
+    bbGrid.querySelectorAll(".block").forEach(el => el.classList.remove("selected"));
+    bbGrid.classList.add("flowing");
+    const steps = FLOWS[key]; let i = -1;
+    const show = () => {
+      i++;
+      bbGrid.querySelectorAll(".block.lit").forEach(el => { el.classList.remove("lit"); el.classList.add("done"); });
+      steps[i].ids.forEach(id => { const el = blockEl(id); el.classList.remove("done"); el.classList.add("lit"); el.querySelector(".step-badge").textContent = i + 1; });
+      swapPanel(`<div class="flow-caption"><div class="num">${i + 1}/${steps.length}</div><p>${steps[i].text}</p></div>
+        <div class="flow-progress"><div style="width:${(i + 1) / steps.length * 100}%"></div></div>
+        <div class="player" style="margin-top:10px"><button class="btn" id="bbPrev">‹ Step</button><button class="btn" id="bbNext">Step ›</button><button class="btn" id="bbReplay">↺ Replay</button></div>`);
+      document.getElementById("bbPrev").onclick = () => { clearInterval(bbTimer); bbTimer = null; if (i > 0) { i -= 2; show(); } };
+      document.getElementById("bbNext").onclick = () => { clearInterval(bbTimer); bbTimer = null; if (i < steps.length - 1) show(); };
+      document.getElementById("bbReplay").onclick = () => playworkflow(key);
+      if (i >= steps.length - 1) { clearInterval(bbTimer); bbTimer = null; }
+    };
+    show();
+    if (!reduceMotion) bbTimer = setInterval(show, 3600);
+  }
+  document.querySelectorAll('[data-mode]').forEach(t => t.addEventListener("click", () => {
+    const m = t.dataset.mode;
+    if (m.startsWith("flow")) playworkflow(m); else { stopworkflow(); setMode(m); }
+  }));
+  setMode("all");
+
   // ROI calculator
   const ids = ["calls", "share", "cont", "human", "agent"];
   const usd = (n, d = 0) => "US$" + n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -761,6 +941,7 @@
     document.getElementById("next").disabled = current === slides.length - 1;
     slides[current].scrollTop = 0;
     if (slides[current].dataset.title !== "Pipeline, step by step") stopPlay();
+    if (slides[current].dataset.title !== "Architecture") stopworkflow();
     history.replaceState(null, "", "#" + (current + 1));
   }
   document.getElementById("prev").addEventListener("click", () => go(current - 1));
