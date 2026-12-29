@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Grocery Delivery Voice Agent: Design Summary</title>
+<style>
+  /*
+    Design tokens.
+    - One accent colour (blue) for navigation and selection.
+    - Status colours (red, amber, green) are used only to mean status, never for decoration.
+    - Text colours meet WCAG AA contrast (4.5:1) on their backgrounds, in light and dark mode.
+  */
+  :root {
+    --bg: #f6f5f2; --surface: #ffffff; --surface-2: #faf9f6;
+    --ink: #1c1c1e; --muted: #55575e; --line: #e2e0da;
+    --accent: #1f4fd1; --accent-ink: #ffffff; --accent-soft: #e8eefc;
+    --ok: #17703f; --ok-soft: #e3f3ea;
+    --warn: #8f4f00; --warn-soft: #fbefdd;
+    --bad: #b42318; --bad-soft: #fbe8e6;
+    --code-bg: #f0eee8;
+    --radius: 14px;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --ease: cubic-bezier(.2, .7, .2, 1);
+    --fast: 160ms; --base: 240ms;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #131416; --surface: #1c1d20; --surface-2: #222327;
+      --ink: #ececee; --muted: #a9abb2; --line: #2f3136;
+      --accent: #7ea2ff; --accent-ink: #0d1430; --accent-soft: #1e2a4d;
+      --ok: #5fd08f; --ok-soft: #15301f;
+      --warn: #f0b45c; --warn-soft: #33260f;
+      --bad: #ff8a7a; --bad-soft: #3a1714;
+      --code-bg: #26282c;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased; }
+  body { overflow: hidden; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+
+  .deck { height: 100vh; display: flex; flex-direction: column; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 12px 28px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+  .topbar strong { color: var(--ink); font-weight: 600; }
+  .dots { display: flex; gap: 6px; flex-wrap: wrap; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--line); border: 0; padding: 0; cursor: pointer;
+    transition: background var(--fast) var(--ease), transform var(--fast) var(--ease); }
+  .dot:hover { transform: scale(1.3); }
+  .dot.active { background: var(--accent); }
+
+  .stage { flex: 1; position: relative; overflow: hidden; }
+  .slide { position: absolute; inset: 0; padding: 36px 56px 32px; overflow-y: auto;
+    opacity: 0; visibility: hidden; transform: translateY(8px);
+    transition: opacity var(--base) var(--ease), transform var(--base) var(--ease), visibility 0s linear var(--base); }
+  .slide.active { opacity: 1; visibility: visible; transform: none;
+    transition: opacity var(--base) var(--ease), transform var(--base) var(--ease), visibility 0s; }
+  .slide-inner { max-width: 1120px; margin: 0 auto; }
+
+  .kicker { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); font-weight: 650; margin: 0 0 10px; }
+  h1 { font-size: 44px; line-height: 1.1; margin: 0 0 16px; letter-spacing: -.02em; }
+  h2 { font-size: 30px; line-height: 1.2; margin: 0 0 8px; letter-spacing: -.01em; }
+  h3 { font-size: 17px; margin: 0 0 8px; }
+  .lead { font-size: 18px; color: var(--muted); line-height: 1.55; margin: 0 0 24px; max-width: 840px; }
+  p { line-height: 1.55; }
+  .note { margin-top: 20px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+
+  .grid { display: grid; gap: 14px; }
+  .g2 { grid-template-columns: repeat(2, 1fr); }
+  .g3 { grid-template-columns: repeat(3, 1fr); }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; }
+  .card p { margin: 0; color: var(--muted); font-size: 15px; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 650; padding: 3px 9px; border-radius: 999px; margin-bottom: 10px; }
+  .tag.ok { background: var(--ok-soft); color: var(--ok); }
+  .tag.warn { background: var(--warn-soft); color: var(--warn); }
+  .tag.bad { background: var(--bad-soft); color: var(--bad); }
+  .tag.info { background: var(--accent-soft); color: var(--accent); }
+
+  table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--radius); overflow: hidden; font-size: 15px; }
+  th, td { text-align: left; padding: 11px 16px; border-bottom: 1px solid var(--line); vertical-align: top; line-height: 1.45; }
+  th { background: var(--surface-2); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 650; }
+  tr:last-child td { border-bottom: 0; }
+  code { font-family: var(--mono); font-size: .86em; background: var(--code-bg); padding: 1px 6px; border-radius: 5px; }
+
+  /* Speaker notes: how to explain each slide and likely questions, hidden until turned on */
+  .study { display: none; margin-top: 18px; border: 1px dashed var(--accent); background: var(--accent-soft);
+    border-radius: var(--radius); padding: 14px 18px; }
+  body.study-on .study { display: block; animation: rise var(--base) var(--ease); }
+  .study h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
+  .study .say { font-size: 15px; line-height: 1.55; margin: 0 0 10px; }
+  .study .qa { font-size: 14px; line-height: 1.5; margin: 0; color: var(--ink); }
+  .study .qa b { color: var(--accent); }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+  /* Title */
+  .title-wrap { min-height: calc(100vh - 170px); display: flex; flex-direction: column; justify-content: center; }
+  .meta { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+  .pill { background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 13px; font-size: 14px; color: var(--muted); }
+  .keys { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 22px; font-size: 13px; color: var(--muted); }
+  kbd { font-family: var(--mono); font-size: 12px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; background: var(--surface); color: var(--ink); }
+
+  /* Architecture */
+  .arch { display: grid; grid-template-columns: 1fr 64px 1fr 64px 1fr; align-items: stretch; }
+  .arch .box { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+  .arch .box .sub { font-size: 13px; color: var(--muted); margin: -4px 0 10px; }
+  .arch ul { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.65; }
+  .arrow { display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--muted); font-size: 11px; text-align: center; gap: 2px; }
+  .arrow span { font-size: 22px; color: var(--accent); }
+
+  /* Pipeline explorer */
+  .legend { font-size: 13px; color: var(--muted); display: flex; gap: 16px; margin: 4px 0 12px; align-items: center; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+  .pipe-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .pipeline { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+  .step { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 9px 13px; cursor: pointer;
+    font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; color: var(--ink);
+    transition: border-color var(--fast) var(--ease), box-shadow var(--fast) var(--ease), transform var(--fast) var(--ease); }
+  .step:hover { transform: translateY(-1px); }
+  .step .n { width: 22px; height: 22px; border-radius: 50%; background: var(--line); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; transition: background var(--fast); }
+  .step .flag { width: 8px; height: 8px; border-radius: 50%; }
+  .step .flag.f { background: var(--bad); }
+  .step .flag.n0 { background: var(--muted); opacity: .45; }
+  .step.active { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .step.active .n { background: var(--accent); color: var(--accent-ink); }
+  .tabs { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .tabs button { border: 0; background: var(--surface); color: var(--muted); padding: 8px 14px; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .tabs button[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); }
+  .detail { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .detail .card h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .detail .card div { font-size: 15px; line-height: 1.55; }
+  .detail.swap { animation: rise var(--base) var(--ease); }
+  .turn-box { grid-column: span 2; }
+  .payload { font-family: var(--mono); font-size: 13px; line-height: 1.55; background: var(--code-bg); border-radius: 10px; padding: 12px 14px; white-space: pre-wrap; margin-top: 8px; overflow-x: auto; }
+  .player { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+
+  /* Failures */
+  .fail { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 10px; overflow: hidden; }
+  .fail summary { list-style: none; cursor: pointer; padding: 14px 20px; display: grid; grid-template-columns: 136px 1fr 20px; gap: 14px; align-items: center; font-weight: 600; }
+  .fail summary::-webkit-details-marker { display: none; }
+  .fail summary .layer { font-size: 12px; font-weight: 650; color: var(--bad); background: var(--bad-soft); padding: 4px 10px; border-radius: 999px; text-align: center; }
+  .fail summary .chev { color: var(--muted); transition: transform var(--fast) var(--ease); }
+  .fail[open] summary .chev { transform: rotate(90deg); }
+  .fail[open] .body { animation: rise var(--base) var(--ease); }
+  .fail .body { padding: 0 20px 16px 170px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; font-size: 15px; }
+  .fail .body h4 { margin: 0 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .fail .body p { margin: 0; }
+
+  /* workflow */
+  .flow { display: flex; align-items: center; gap: 10px; margin: 4px 0 20px; flex-wrap: wrap; }
+  .f-step { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 11px 16px; font-weight: 600; }
+  .f-arrow { color: var(--accent); font-size: 20px; }
+
+  /* ROI */
+  .roi { display: grid; grid-template-columns: 1.1fr 1fr; gap: 14px; margin-top: 16px; }
+  .roi label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+  .roi label span { display: flex; justify-content: space-between; margin-bottom: 6px; color: var(--ink); font-weight: 600; }
+  .roi input[type=range] { width: 100%; accent-color: var(--accent); }
+  .roi .result { display: flex; flex-direction: column; justify-content: center; }
+  .big { font-size: 40px; font-weight: 750; letter-spacing: -.02em; color: var(--ok); margin: 6px 0; font-variant-numeric: tabular-nums; }
+  .formula { font-family: var(--mono); font-size: 13px; color: var(--muted); line-height: 1.6; }
+  .disclaimer { font-size: 12px; color: var(--warn); background: var(--warn-soft); padding: 8px 12px; border-radius: 8px; margin-top: 12px; }
+
+  /* Controls */
+  .controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 28px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+  .btn { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px 15px; font-size: 14px; cursor: pointer; color: var(--ink);
+    transition: border-color var(--fast) var(--ease), background var(--fast) var(--ease); }
+  .btn:hover { border-color: var(--accent); }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  @media (max-width: 900px) {
+    .slide { padding: 24px 18px; }
+    h1 { font-size: 30px; } h2 { font-size: 23px; } .lead { font-size: 16px; }
+    .g2, .g3, .detail, .roi, .fail .body { grid-template-columns: 1fr; }
+    .turn-box { grid-column: auto; }
+    .arch { grid-template-columns: 1fr; }
+    .arrow { padding: 8px 0; } .arrow span { transform: rotate(90deg); }
+    .fail summary { grid-template-columns: 1fr 20px; }
+    .fail summary .layer { justify-self: start; }
+    .fail .body { padding: 0 20px 16px; }
+    .topbar, .controls { padding-left: 16px; padding-right: 16px; }
+  }
+
+  /* Respect the user's motion setting: no slide transitions, no animations, no auto-play */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+    .slide { transform: none; }
+  }
+
+  @media print {
+    body { overflow: visible; }
+    .topbar, .controls, .player { display: none; }
+    .stage { overflow: visible; }
+    .slide { position: static; opacity: 1; visibility: visible; transform: none; page-break-after: always; overflow: visible; }
+    .study { display: block; }
+  }
+</style>
+</head>
+<body>
+<div class="deck">
+  <header class="topbar">
+    <div><strong>Grocery Delivery Voice Agent</strong> · Design summary</div>
+    <nav class="dots" id="dots" aria-label="Slides"></nav>
+  </header>
+
+  <main class="stage" id="stage">
+
+    <!-- 1 -->
+    <section class="slide" data-title="Title" aria-label="Title">
+      <div class="slide-inner title-wrap">
+        <p class="kicker">Voice agent design · Case study</p>
+        <h1>A voice agent that reschedules grocery deliveries and hands off refund requests</h1>
+        <p class="lead">Built on a managed voice agent platform, with a CRM as the system of record. Reference case: delivery support for an online grocery retailer.</p>
+        <div class="meta">
+          <span class="pill">Managed voice agent platform</span>
+          <span class="pill">4 webhook tools → CRM workflows</span>
+          <span class="pill">OAuth client credentials</span>
+          <span class="pill">Knowledge base (RAG)</span>
+          <span class="pill">Tests and post-call analysis</span>
+        </div>
+        <div class="keys">
+          <span><kbd>←</kbd> <kbd>→</kbd> move between slides</span>
+          <span><kbd>S</kbd> speaker notes: how to explain each slide and likely questions</span>
+          <span><kbd>P</kbd> play a conversation turn (slide 4)</span>
+        </div>
+        <p class="note">Prototype built with fictional customers, orders and policies. The retailer, the voice platform and the CRM are kept generic.</p>
+      </div>
+    </section>
+
+    <!-- 2 -->
+    <section class="slide" data-title="Problem and scope" aria-label="Problem and scope">
+      <div class="slide-inner">
+        <p class="kicker">Problem and scope</p>
+        <h2>Most grocery support calls are a few repeated requests</h2>
+        <p class="lead">Customers ask to move a delivery, ask what happens if they're not home, or report damaged items. Many call because they can't type at that moment. The retailer's chat agent already handles rescheduling; this agent covers the same use case for customers who call.</p>
+        <table>
+          <thead><tr><th>Use case</th><th>What the agent does</th><th>Measured by</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Reschedule a delivery</strong></td><td>Finds the order, offers available slots, confirms, and updates the slot in the CRM</td><td>Resolved without a human; confirmed before change</td></tr>
+            <tr><td><strong>Damaged or missing items</strong></td><td>Follows a procedure and creates a case with a reason code and a summary. Does not promise a refund</td><td>Complete handoff; no refund promise</td></tr>
+            <tr><td><strong>Policy questions</strong></td><td>Answers only from the policy document in the knowledge base</td><td>Correct answer; no invented policy</td></tr>
+          </tbody>
+        </table>
+        <p class="note">Out of scope on purpose: issuing refunds (a decision made by a person), payments, and anything not in the policy document.</p>
+        <div class="study">
+          <h4>Say it</h4>
+          <p class="say">"Grocery support gets the same few questions all day, and people call when they can't type. The agent resolves rescheduling by itself and sends refund requests to a specialist as a complete case."</p>
+          <p class="qa"><b>If they ask</b> "Why not automate refunds too?" → "A refund is a financial decision with fraud risk. The agent collects the facts and a person decides. That's also why the integration user can't issue refunds."</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3 -->
+    <section class="slide" data-title="Architecture" aria-label="Architecture">
+      <div class="slide-inner">
+        <p class="kicker">Architecture</p>
+        <h2>Three parts: the channel, the agent, and the CRM</h2>
+        <p class="lead">The agent decides what to do. Workflows in the CRM hold the data and enforce the business rules.</p>
+        <div class="arch">
+          <div class="box">
+            <h3>Channel</h3>
+            <div class="sub">Where the customer talks</div>
+            <ul>
+              <li>Web widget on a help page</li>
+              <li>Phone number sent as a dynamic variable</li>
+              <li>Domain allowlist</li>
+              <li>2 client tools: open the matching FAQ, highlight the order</li>
+            </ul>
+          </div>
+          <div class="arrow"><span>→</span>audio</div>
+          <div class="box">
+            <h3>Voice agent</h3>
+            <div class="sub">Cascaded pipeline</div>
+            <ul>
+              <li>Speech to text, LLM, text to speech</li>
+              <li>System prompt and a procedure for damaged items</li>
+              <li>Guardrails, including "no refund promises"</li>
+              <li>Knowledge base with the policy document</li>
+            </ul>
+          </div>
+          <div class="arrow"><span>→</span>HTTPS + OAuth</div>
+          <div class="box">
+            <h3>CRM</h3>
+            <div class="sub">System of record</div>
+            <ul>
+              <li>Get Customer Orders</li>
+              <li>Get Available Slots</li>
+              <li>Update Delivery Slot</li>
+              <li>Create Delivery Case</li>
+            </ul>
+          </div>
+        </div>
+        <div class="grid g2" style="margin-top:14px">
+          <div class="card"><span class="tag info">Authentication</span><p>The tools call the CRM with OAuth client credentials, as an integration user that can read orders, update delivery slots and create cases. It cannot issue refunds. The client ID and secret are stored in the platform's credential store, not in the prompt.</p></div>
+          <div class="card"><span class="tag info">After the call</span><p>Evaluation criteria score each conversation, data collection extracts fields like intent and escalation reason, and a post-call webhook signed with HMAC sends the results to the customer's systems.</p></div>
+        </div>
+        <div class="study">
+          <h4>Say it</h4>
+          <p class="say">"Four webhook tools call CRM workflows through its REST API. They authenticate with OAuth client credentials as a least-privilege integration user, and the credentials are stored in the platform's credential store."</p>
+          <p class="qa"><b>If they ask</b> "Why workflows and not the LLM calling CRM records directly?" → "Each workflow is one business action with its rule inside, like 'can this order still be moved'. The LLM only chooses the action; it can't change the rule."</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4 -->
+    <section class="slide" data-title="Pipeline, step by step" aria-label="Pipeline, step by step">
+      <div class="slide-inner">
+        <p class="kicker">Pipeline, step by step</p>
+        <div class="pipe-head">
+          <h2>Follow one turn through the pipeline</h2>
+          <div class="tabs" role="tablist" aria-label="View">
+            <button role="tab" id="tab-turn" aria-selected="true">Example turn</button>
+            <button role="tab" id="tab-fail" aria-selected="false">What failed</button>
+          </div>
+        </div>
+        <div class="legend"><span><i style="background:var(--bad)"></i>Failure found while building</span><span><i style="background:var(--muted);opacity:.45"></i>No failure observed</span><span>Click a step, or press <kbd>P</kbd> to play</span></div>
+        <div class="pipeline" id="pipeline" role="group" aria-label="Pipeline steps"></div>
+        <div class="detail" id="detail" aria-live="polite"></div>
+        <div class="player">
+          <button class="btn" id="play" aria-pressed="false">▶ Play a turn</button>
+          <button class="btn" id="stepPrev" aria-label="Previous step">‹ Step</button>
+          <button class="btn" id="stepNext" aria-label="Next step">Step ›</button>
+        </div>
+        <div class="study">
+          <h4>Say it</h4>
+          <p class="say">"When something breaks, I go layer by layer: did the session start, what did ASR hear, what did the LLM send to the tool, what did the backend return, and what did the agent say."</p>
+          <p class="qa"><b>If they ask</b> "The customer says the agent didn't understand their postal code. Where do you look?" → "I compare the user turn in the transcript with the <code>postalCode</code> in the tool request. If the transcript is wrong, it's ASR. If the transcript is right and the parameter is wrong, it's the LLM."</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5 -->
+    <section class="slide" data-title="Key decisions" aria-label="Key decisions">
+      <div class="slide-inner">
+        <p class="kicker">Key decisions</p>
+        <h2>Each decision, the reason, and the trade-off</h2>
+        <table>
+          <thead><tr><th>Decision</th><th>Why</th><th>Trade-off</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Cascaded pipeline, not speech-to-speech</strong></td><td>The transcript and each tool request are visible, so every layer can be debugged; the LLM is chosen separately from the voice</td><td>Some added latency and less vocal nuance. I didn't benchmark speech-to-speech</td></tr>
+            <tr><td><strong>Business rules in CRM workflows</strong></td><td>Whether an order can be rescheduled is decided by the workflow, so the rule is deterministic and auditable</td><td>A new rule is a backend change, not a prompt edit</td></tr>
+            <tr><td><strong>Identity is not decided by the LLM</strong></td><td>The phone number comes from a dynamic variable; the postal code is verified by the workflow</td><td>In this demo the page sends the phone number, which is not real identity</td></tr>
+            <tr><td><strong>Confirm before every write</strong></td><td>On a call, the customer can't review the change on a screen</td><td>One extra turn per change</td></tr>
+            <tr><td><strong>Client tools only change the page</strong></td><td>The browser is controlled by the user, so data changes go through the CRM tools</td><td>None for this scope</td></tr>
+            <tr><td><strong>Keep RAG for the policy document</strong></td><td>It's how the knowledge base would scale to many documents</td><td>Retrieval is a tool call, so single-turn tests need a mock of the result</td></tr>
+          </tbody>
+        </table>
+        <div class="study">
+          <h4>Say it</h4>
+          <p class="say">"I chose cascaded because this agent is mostly about actions, not tone. I can see what was heard and what was sent to each tool. In my logs the CRM call took about 500 ms, more than the LLM."</p>
+          <p class="qa"><b>If they ask</b> "Did you compare it with speech-to-speech?" → "No, not in this build. I'd run the same tests on both and compare latency and tool accuracy."</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6 -->
+    <section class="slide" data-title="Security" aria-label="Security">
+      <div class="slide-inner">
+        <p class="kicker">Security</p>
+        <h2>Each risk, the control in the prototype, and what changes in production</h2>
+        <table>
+          <thead><tr><th>Risk</th><th>Control in the prototype</th><th>Production</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Impersonation</strong></td><td>Phone from a dynamic variable; postal code verified by the workflow</td><td>Agent authentication with short-lived signed URLs created by the retailer's backend; caller ID plus a second factor on the phone</td></tr>
+            <tr><td><strong>Another site embedding the agent</strong></td><td>Domain allowlist; connections without an Origin header are rejected</td><td>Same. The Origin header can be faked outside a browser, so it complements authentication</td></tr>
+            <tr><td><strong>The agent doing something it shouldn't</strong></td><td>The integration user can read orders, update slots and create cases; it cannot issue refunds</td><td>Same, plus monitoring of tool calls</td></tr>
+            <tr><td><strong>Leaked credentials</strong></td><td>OAuth credentials only in the auth connection; API keys read-only, scoped and expiring</td><td>Secret rotation, IP restrictions</td></tr>
+            <tr><td><strong>Fake call results sent to the CRM</strong></td><td>Post-call webhook signed with HMAC; old timestamps rejected</td><td>Same, plus idempotency on <code>conversation_id</code></td></tr>
+            <tr><td><strong>Refund promises</strong></td><td>System prompt, procedure and a custom guardrail</td><td>Same, plus review of every <code>no_refund_promise</code> failure</td></tr>
+          </tbody>
+        </table>
+        <div class="study">
+          <h4>Say it</h4>
+          <p class="say">"Each control sits where the information needed to decide is. Text rules like 'no refund promises' go in a guardrail. Rules that depend on data, like 'is this customer verified', go in the CRM."</p>
+          <p class="qa"><b>If they ask</b> "Is the allowlist enough to protect the agent?" → "No. It stops other websites from embedding it, but the Origin header can be faked outside a browser. For customer data I'd require authentication with signed URLs."</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7 -->
+    <section class="slide" data-title="What broke" aria-label="What broke while building it">
+      <div class="slide-inner">
+        <p class="kicker">What broke while building it</p>
+        <h2>Five real issues, and the evidence that found each one</h2>
+        <p class="lead">Open an issue to see the evidence and the fix.</p>
+
+        <details class="fail" open>
+          <summary><span class="layer">LLM · guardrail</span><span>A custom guardrail ended a call with a verified customer</span><span class="chev" aria-hidden="true">›</span></summary>
+          <div class="body">
+            <div><h4>Evidence</h4><p>The conversation timeline from the API showed <code>verified: true</code> at 9 s, the customer's name used, then <code>guardrail_triggered</code> with <code>end_call</code>.</p></div>
+            <div><h4>Root cause and fix</h4><p>Guardrails only see the conversation text, not tool results. I removed that guardrail; the workflow already returns no orders unless the postal code matches.</p></div>
+          </div>
+        </details>
+        <details class="fail">
+          <summary><span class="layer">Session</span><span>After publishing, the widget only showed "An error occurred"</span><span class="chev" aria-hidden="true">›</span></summary>
+          <div class="body">
+            <div><h4>Evidence</h4><p>The browser console showed <code>Your domain is not authorized</code>, while <code>location.origin</code> was correct.</p></div>
+            <div><h4>Root cause and fix</h4><p>The allowlist compares the hostname without the port, so <code>help.localhost:8000</code> never matched. It had worked before only because the published version had no allowlist yet.</p></div>
+          </div>
+        </details>
+        <details class="fail">
+          <summary><span class="layer">Tools</span><span>The agent couldn't see yesterday's delivery</span><span class="chev" aria-hidden="true">›</span></summary>
+          <div class="body">
+            <div><h4>Evidence</h4><p>The tool result had <code>ordersCount: 2</code> instead of 3.</p></div>
+            <div><h4>Root cause and fix</h4><p>The workflow only returned undelivered orders, and the demo data used the laptop's time zone instead of the store's. The workflow now returns recent deliveries, and dates use the store's time zone.</p></div>
+          </div>
+        </details>
+        <details class="fail">
+          <summary><span class="layer">Tools</span><span>A generic "unhandled fault in this flow" error</span><span class="chev" aria-hidden="true">›</span></summary>
+          <div class="body">
+            <div><h4>Evidence</h4><p>The same workflow with the same input worked as an admin and failed as the integration user.</p></div>
+            <div><h4>Root cause and fix</h4><p>The integration user was missing field-level security on standard fields. I added the field permissions to its permission set.</p></div>
+          </div>
+        </details>
+        <details class="fail">
+          <summary><span class="layer">RAG · tests</span><span>A regression test answered "I'm not sure" to a policy question</span><span class="chev" aria-hidden="true">›</span></summary>
+          <div class="body">
+            <div><h4>Evidence</h4><p>The test's tool results said <code>Skipping tool call in test mode</code> for the knowledge base search.</p></div>
+            <div><h4>Root cause and fix</h4><p>Next reply tests skip tool calls, and the knowledge base search is a tool call, so the agent had no policy text. The fix is a mock of the search result in that test.</p></div>
+          </div>
+        </details>
+        <div class="study">
+          <h4>Say it</h4>
+          <p class="say">"The widget said 'an error occurred'. The browser console said 'your domain is not authorized'. One layer down, the generic error became a specific one."</p>
+          <p class="qa"><b>If they ask</b> "What was your first hypothesis that turned out wrong?" → "For the failed test I first blamed the client tool I had just added. The tool results showed the knowledge base search was skipped, so the data ruled it out."</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 8 -->
+    <section class="slide" data-title="Testing" aria-label="Testing">
+      <div class="slide-inner">
+        <p class="kicker">Testing</p>
+        <h2>Three test types, and what each one actually runs</h2>
+        <table>
+          <thead><tr><th>Test type</th><th>What it checks</th><th>Runs tools?</th><th>Relative cost</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Simulation</strong></td><td>A whole conversation with a simulated customer, scored against criteria</td><td>Yes. It moved the order in the CRM</td><td>Highest: a full conversation</td></tr>
+            <tr><td><strong>Next reply</strong></td><td>One reply to a given conversation</td><td>No. Tool calls are skipped, so tool results need a mock</td><td>Low: one reply</td></tr>
+            <tr><td><strong>Tool invocation</strong></td><td>Which tool the agent calls and with which parameters</td><td>No, it checks the call itself</td><td>Low: one turn</td></tr>
+          </tbody>
+        </table>
+        <div class="grid g3" style="margin-top:14px">
+          <div class="card"><span class="tag ok">Built · passed</span><h3>Simulation: reschedule</h3><p>Passed 3 of 3: postal code asked before any order was mentioned, confirmation before the change, reference given.</p></div>
+          <div class="card"><span class="tag warn">Built · failed, explained</span><h3>Next reply: "not at home"</h3><p>The knowledge base search was skipped, so the agent said it wasn't sure instead of inventing an answer. Fix: mock the search result.</p></div>
+          <div class="card"><span class="tag info">Planned</span><h3>Rules and handoff</h3><p>Next reply tests with mocked results for a wrong postal code and an order being picked; a tool invocation test for <code>DAMAGED_ITEMS</code>.</p></div>
+        </div>
+        <div class="study">
+          <h4>Say it</h4>
+          <p class="say">"Each next reply test checks one rule in one reply, so there's no need to simulate the whole call. It costs a fraction of a full simulation."</p>
+          <p class="qa"><b>If they ask</b> "Why did a working answer fail the test?" → "Because that test type skips tool calls, and with RAG the knowledge base search is a tool call. The document is attached to the agent, but its text only reaches the LLM after the search."</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 9 -->
+    <section class="slide" data-title="Release and observability" aria-label="Release and observability">
+      <div class="slide-inner">
+        <p class="kicker">Release and observability</p>
+        <h2>Changes go through tests before they reach customers</h2>
+        <div class="flow" aria-label="Release process">
+          <div class="f-step">Draft</div><div class="f-arrow" aria-hidden="true">→</div>
+          <div class="f-step">Run tests</div><div class="f-arrow" aria-hidden="true">→</div>
+          <div class="f-step">Publish</div><div class="f-arrow" aria-hidden="true">→</div>
+          <div class="f-step">Verify on the live channel</div>
+        </div>
+        <p class="lead">Publishing releases everything in the draft, not only the change you meant to ship. The Preview uses the draft; the widget uses the published version.</p>
+        <div class="grid g3">
+          <div class="card"><h3>Evaluation criteria</h3><p><code>resolved_without_human</code>, <code>confirmed_before_change</code>, <code>no_refund_promise</code>, <code>complete_handoff</code></p></div>
+          <div class="card"><h3>Data collection</h3><p><code>intent</code>, <code>order_number</code>, <code>escalation_reason</code>, <code>verification_attempts</code></p></div>
+          <div class="card"><h3>Post-call webhook</h3><p>Sends transcript and analysis to the customer's systems. The receiver verifies the HMAC signature over the raw body and rejects old timestamps.</p></div>
+        </div>
+        <div class="card" style="margin-top:14px"><h3>Conversations API</h3><p>The platform's conversations API returns the timeline with each tool call, its result and <code>is_error</code>. I used it to diagnose the issues on slide 7, and the <code>request_id</code> in error responses is what support needs.</p></div>
+        <div class="study">
+          <h4>Say it</h4>
+          <p class="say">"I treat agent changes like code: draft, run the tests, publish, then check the live channel."</p>
+          <p class="qa"><b>If they ask</b> "Why sign the webhook?" → "The webhook URL is reachable from the internet. Without the signature anyone could post fake call results into the CRM or the reports."</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 10 -->
+    <section class="slide" data-title="Measuring success" aria-label="Measuring success">
+      <div class="slide-inner">
+        <p class="kicker">Measuring success</p>
+        <h2>Same use case as the chat agent, a different channel</h2>
+        <p class="lead">The chat agent for rescheduling showed high deflection. On voice I'd expect a different rate: different customers call, slots have to be read aloud instead of shown, and numbers can be misheard. I'd agree on a baseline with the customer, then track:</p>
+        <table>
+          <thead><tr><th>Metric</th><th>Why it matters</th><th>Captured by</th></tr></thead>
+          <tbody>
+            <tr><td>Reschedules resolved without a human</td><td>Direct saving</td><td><code>resolved_without_human</code></td></tr>
+            <tr><td>Customers who call again within 48 h about the same order</td><td>Catches false deflection</td><td>Caller ID and order number</td></tr>
+            <tr><td>Cost per resolved call vs. a call handled by a person</td><td>Return on investment</td><td>Minutes × price per minute</td></tr>
+            <tr><td>Response latency per turn, verification attempts</td><td>Voice quality and misheard numbers</td><td>Turn metrics, <code>verification_attempts</code></td></tr>
+            <tr><td>Refund promises, changes without confirmation</td><td>Risk; target zero</td><td><code>no_refund_promise</code>, <code>confirmed_before_change</code></td></tr>
+          </tbody>
+        </table>
+        <div class="roi">
+          <div class="card">
+            <h3>ROI model: move the sliders</h3>
+            <label for="calls"><span>Calls per month <b id="v-calls"></b></span></label><input type="range" id="calls" min="2000" max="100000" step="1000" value="20000">
+            <label for="share" style="margin-top:12px"><span>Share that are reschedules <b id="v-share"></b></span></label><input type="range" id="share" min="5" max="60" step="1" value="30">
+            <label for="cont" style="margin-top:12px"><span>Resolved without a human <b id="v-cont"></b></span></label><input type="range" id="cont" min="10" max="90" step="1" value="70">
+            <label for="human" style="margin-top:12px"><span>Cost of a call handled by a person (USD) <b id="v-human"></b></span></label><input type="range" id="human" min="1" max="10" step="0.25" value="4">
+            <label for="agent" style="margin-top:12px"><span>Cost of a call handled by the agent (USD) <b id="v-agent"></b></span></label><input type="range" id="agent" min="0.1" max="3" step="0.05" value="0.6">
+          </div>
+          <div class="card result">
+            <h3>Estimated monthly saving</h3>
+            <div class="big" id="saving" aria-live="polite"></div>
+            <div class="formula" id="formula"></div>
+            <div class="disclaimer">Illustrative inputs only. In a real opportunity each value comes from discovery with the customer and current pricing.</div>
+          </div>
+        </div>
+        <div class="study">
+          <h4>Say it</h4>
+          <p class="say">"I wouldn't promise the chat agent's deflection on voice. I'd agree on a baseline with the customer and track resolution, repeat calls within 48 hours, cost per resolved call and latency."</p>
+          <p class="qa"><b>If they ask</b> "What's the number that worries you most?" → "Repeat calls. A call can look resolved and the customer calls back an hour later, which is false deflection."</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 11 -->
+    <section class="slide" data-title="Human handoff" aria-label="Human handoff">
+      <div class="slide-inner">
+        <p class="kicker">Human handoff</p>
+        <h2>Three ways to reach a person, depending on the channel</h2>
+        <div class="grid g3">
+          <div class="card"><span class="tag ok">Built</span><h3>A. Case handoff</h3><p>The agent creates a case with the order, a reason code and a summary. The specialist acts on it without calling the customer back. Also the fallback when nobody is available.</p></div>
+          <div class="card"><span class="tag info">Next step · web</span><h3>B. Live chat handoff</h3><p>A client tool ends the voice session and opens the retailer's chat (the CRM's messaging, routed to an available person), with the case attached.</p></div>
+          <div class="card"><span class="tag info">Next step · phone</span><h3>C. Call transfer</h3><p>A transfer to a number, or a SIP transfer into the contact center's queues. A case or conversation ID travels with the call so the agent's screen opens with the summary.</p></div>
+        </div>
+        <div class="card" style="margin-top:14px">
+          <h3>Where the transfer goes</h3>
+          <p>Wherever the customer's agents already work: contact center platforms such as Genesys Cloud, NICE CXone, Amazon Connect or Five9, or the CRM's service console. Discovery questions: which platform their agents use, how queues are chosen, what the agent needs on screen, and what happens when nobody is available.</p>
+        </div>
+        <div class="study">
+          <h4>Say it</h4>
+          <p class="say">"On the web there's no call to transfer, so a live handoff is a channel switch. On the phone it's a transfer into their contact center. Either way, the case or conversation ID has to travel with it."</p>
+          <p class="qa"><b>If they ask</b> "Cold or warm transfer?" → "Warm when the queue supports it: the agent receives the summary before the customer joins. Cold is simpler, but then the context has to be in the case."</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 12 -->
+    <section class="slide" data-title="For production" aria-label="For production">
+      <div class="slide-inner">
+        <p class="kicker">For production</p>
+        <h2>What I'd change to take this to a real deployment</h2>
+        <div class="grid g2">
+          <div class="card"><span class="tag info">Integration</span><h3>Reuse the chat agent's APIs</h3><p>Instead of my demo workflows, call the order and delivery slot APIs the chat agent already uses. The business rules and the backend are already built and tested, so voice is a new channel, not a new backend.</p></div>
+          <div class="card"><span class="tag info">Authentication</span><h3>Signed URLs</h3><p>The retailer's backend creates a short-lived signed URL for the logged-in customer, instead of the page sending the phone number.</p></div>
+          <div class="card"><span class="tag info">Telephony</span><h3>SIP and live transfer</h3><p>Connect the existing contact center over SIP, with IP allowlisting and the right audio codec, and transfer to human agents with the context attached.</p></div>
+          <div class="card"><span class="tag info">Scale</span><h3>Languages and load</h3><p>Add the other languages customers speak. Load-test the order APIs: about 500 ms per call today, the largest item in the latency budget.</p></div>
+        </div>
+        <div class="study">
+          <h4>Say it</h4>
+          <p class="say">"In a real deployment the voice agent would call the same order and slot APIs the chat agent already uses, so most of the risk is already retired."</p>
+          <p class="qa"><b>If they ask</b> "What would you check first on a SIP setup?" → "Whether their firewall allows the voice platform's IP ranges, and whether the codecs match. Silent or one-way audio usually comes from one of those two."</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 13 -->
+    <section class="slide" data-title="Summary" aria-label="Summary">
+      <div class="slide-inner title-wrap">
+        <p class="kicker">Summary</p>
+        <h1>Rescheduling is automated end to end. Refund requests reach a specialist as a complete case. Every call produces data to measure.</h1>
+        <p class="lead">Thank you. Happy to go deeper on any part of the build.</p>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="controls">
+    <span id="counter" aria-live="polite"></span>
+    <div class="btns">
+      <button class="btn" id="studyBtn" aria-pressed="false" title="Show speaker notes (S)">Speaker notes</button>
+      <button class="btn" id="prev" aria-label="Previous slide">← Previous</button>
+      <button class="btn" id="next" aria-label="Next slide">Next →</button>
+    </div>
+  </footer>
+</div>
+
+<script>
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // Pipeline: an example turn (rescheduling) and what failed, per step
+  const STEPS = [
+    { name: "Microphone and session", failed: true,
+      turn: "The customer is speaking into the browser microphone.",
+      payload: '"My postal code is five two zero one two three."',
+      in: "The customer clicks Start a call; the browser asks for microphone permission; the widget opens a WebSocket to the agent.",
+      out: "A live audio stream and a conversation ID.",
+      fail: "In an embedded browser the session never started. After publishing, the widget only showed \"An error occurred\".",
+      log: "Browser console: <code>NotAllowedError: Permission denied</code>, later <code>Your domain is not authorized</code>. A rejected session most likely never creates a conversation, so the evidence is client-side." },
+    { name: "Turn detection", failed: false,
+      turn: "The customer stops talking. The agent decides the turn is over.",
+      payload: "end of turn detected after a short silence",
+      in: "The audio stream.",
+      out: "The decision that the customer finished speaking, or interrupted the agent.",
+      fail: "Not observed. Turn eagerness, interruptions and silence timeout are on default settings.",
+      log: "How I'd detect it: agent turns cut off mid-sentence, customer turns split in two, a rise in <code>verification_attempts</code>." },
+    { name: "ASR (streaming)", failed: false,
+      turn: "Speech is turned into text while the customer talks.",
+      payload: 'user: "My postal code is 520123."',
+      in: "Audio for the turn.",
+      out: "The transcript the LLM reads.",
+      fail: "Not observed. Dictated postal codes and order numbers were transcribed correctly.",
+      log: "How I'd detect it: compare the user turn with the tool parameters. A wrong digit shows up as <code>verified: false</code> for a real customer." },
+    { name: "LLM + system prompt", failed: true,
+      turn: "The LLM reads the prompt and the conversation, and decides it now has what it needs to look up the orders.",
+      payload: "decision: call get_customer_orders\npostalCode = \"520123\" (from the transcript)\nphone = {{customer_phone}} (from the dynamic variable)",
+      in: "System prompt, procedure, guardrails, knowledge base context, the conversation so far, tool results.",
+      out: "The next reply, or a tool call.",
+      fail: "A custom guardrail ended a call with a verified customer. Damaged-item cases were stored with reason <code>OTHER</code>.",
+      log: "Conversation <code>status=failed</code>; the API timeline showed <code>verified: true</code> at 9 s, then <code>guardrail_triggered</code>. The reason problem showed in the Case records." },
+    { name: "Tool calling", failed: true,
+      turn: "The platform gets an OAuth token and calls the CRM workflow.",
+      payload: 'POST /actions/get_customer_orders\n{"inputs":[{"phone":"+15550101234","postalCode":"520123"}]}\n\n→ {"verified": true, "firstName": "Mei Ling", "ordersCount": 3,\n   "ordersSummary": "Order 48213: status Confirmed, ... can be rescheduled. ..."}',
+      in: "Tool name and parameters chosen by the LLM; the phone number injected from the dynamic variable.",
+      out: "The workflow's JSON: <code>verified</code>, <code>ordersSummary</code>, <code>reschedulable</code>, <code>caseNumber</code>.",
+      fail: "<code>invalid_client_id</code> (key and secret in one field), <code>INVALID_FIELD</code> (missing field-level security), inactive workflows, a delivered order hidden by a time zone mismatch.",
+      log: "The tool call detail in the conversation (URL, body, response, <code>is_error</code>) and the workflow error details. About 505 ms for this call." },
+    { name: "RAG", failed: true,
+      turn: "Not used in this turn. It runs for policy questions, such as \"What happens if I'm not home?\"",
+      payload: 'knowledge_base {"strategy": "semantic",\n  "query": "what happens if nobody is home during delivery"}\n→ the matching chunk of the policy document',
+      in: "The policy question, turned into a search query.",
+      out: "The matching chunk of the policy document, added to the context.",
+      fail: "A next reply test of \"What happens if I'm not home?\" answered \"I'm not sure\".",
+      log: "The test's tool result: <code>Skipping tool call in test mode</code>. Retrieval is a tool call, and that test type skips tool calls. In live calls the answers were correct." },
+    { name: "TTS (streaming)", failed: false,
+      turn: "The LLM's reply is turned into speech, starting before the full reply is written.",
+      payload: '"Thanks, Mei Ling. I can see order four eight two one three, confirmed for Wednesday, two to four p.m. Is that the one you want to move?"',
+      in: "The reply text.",
+      out: "Audio, starting before the full reply is generated.",
+      fail: "No failure, but voice needs different text: \"RS-48213\" or \"$4.99\" read literally sounds wrong.",
+      log: "The prompt asks for references digit by digit and prices spoken naturally. Checked by listening and in the transcript." },
+    { name: "Audio out", failed: false,
+      turn: "The customer hears the answer. About 0.5 s of the wait was the CRM call.",
+      payload: "web: 16 kHz PCM over the widget connection\nphone: 8 kHz μ-law over SIP",
+      in: "The audio stream.",
+      out: "What the customer hears.",
+      fail: "Not observed on the web channel.",
+      log: "On the phone: codecs, SIP trunking, IP allowlisting and transfers. Typical symptoms: one-way or silent audio, calls dropped at transfer." },
+  ];
+
+  const pipeline = document.getElementById("pipeline");
+  const detail = document.getElementById("detail");
+  let stepIndex = 0, view = "turn", timer = null;
+
+  function renderStep() {
+    [...pipeline.children].forEach((el, j) => {
+      el.classList.toggle("active", j === stepIndex);
+      el.setAttribute("aria-pressed", j === stepIndex);
+    });
+    const s = STEPS[stepIndex];
+    detail.innerHTML = view === "turn"
+      ? `<div class="card turn-box"><h4>Step ${stepIndex + 1} of ${STEPS.length} · ${s.name}</h4><div>${s.turn}<div class="payload"></div></div></div>
+         <div class="card"><h4>What goes in</h4><div>${s.in}</div></div>
+         <div class="card"><h4>What comes out</h4><div>${s.out}</div></div>`
+      : `<div class="card"><h4>What failed</h4><div>${s.fail}</div></div>
+         <div class="card"><h4>How the logs showed it</h4><div>${s.log}</div></div>`;
+    const p = detail.querySelector(".payload");
+    if (p) p.textContent = s.payload;
+    if (!reduceMotion) { detail.classList.remove("swap"); void detail.offsetWidth; detail.classList.add("swap"); }
+  }
+  STEPS.forEach((s, i) => {
+    const b = document.createElement("button");
+    b.className = "step";
+    b.innerHTML = `<span class="n">${i + 1}</span>${s.name}<span class="flag ${s.failed ? "f" : "n0"}" title="${s.failed ? "Failure found while building" : "No failure observed"}"></span>`;
+    b.addEventListener("click", () => { stopPlay(); stepIndex = i; renderStep(); });
+    pipeline.appendChild(b);
+  });
+
+  function setView(v) {
+    view = v;
+    document.getElementById("tab-turn").setAttribute("aria-selected", v === "turn");
+    document.getElementById("tab-fail").setAttribute("aria-selected", v === "fail");
+    renderStep();
+  }
+  document.getElementById("tab-turn").addEventListener("click", () => setView("turn"));
+  document.getElementById("tab-fail").addEventListener("click", () => { stopPlay(); setView("fail"); });
+
+  const playBtn = document.getElementById("play");
+  function stopPlay() {
+    clearInterval(timer); timer = null;
+    playBtn.setAttribute("aria-pressed", "false"); playBtn.textContent = "▶ Play a turn";
+  }
+  function startPlay() {
+    if (view !== "turn") setView("turn");
+    stepIndex = 0; renderStep();
+    playBtn.setAttribute("aria-pressed", "true"); playBtn.textContent = "■ Stop";
+    // With reduced motion, the turn doesn't advance on its own: use the step buttons.
+    if (reduceMotion) { stopPlay(); return; }
+    timer = setInterval(() => {
+      if (stepIndex >= STEPS.length - 1) return stopPlay();
+      stepIndex++; renderStep();
+    }, 3200);
+  }
+  playBtn.addEventListener("click", () => timer ? stopPlay() : startPlay());
+  document.getElementById("stepPrev").addEventListener("click", () => { stopPlay(); stepIndex = Math.max(0, stepIndex - 1); renderStep(); });
+  document.getElementById("stepNext").addEventListener("click", () => { stopPlay(); stepIndex = Math.min(STEPS.length - 1, stepIndex + 1); renderStep(); });
+  renderStep();
+
+  // ROI calculator
+  const ids = ["calls", "share", "cont", "human", "agent"];
+  const usd = (n, d = 0) => "US$" + n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+  function roi() {
+    const v = Object.fromEntries(ids.map(id => [id, parseFloat(document.getElementById(id).value)]));
+    document.getElementById("v-calls").textContent = v.calls.toLocaleString("en-US");
+    document.getElementById("v-share").textContent = v.share + "%";
+    document.getElementById("v-cont").textContent = v.cont + "%";
+    document.getElementById("v-human").textContent = usd(v.human, 2);
+    document.getElementById("v-agent").textContent = usd(v.agent, 2);
+    const resolved = v.calls * v.share / 100 * v.cont / 100;
+    document.getElementById("saving").textContent = usd(Math.max(0, resolved * (v.human - v.agent)));
+    document.getElementById("formula").innerHTML =
+      `${v.calls.toLocaleString("en-US")} calls × ${v.share}% reschedules × ${v.cont}% resolved<br>` +
+      `= ${Math.round(resolved).toLocaleString("en-US")} calls resolved by the agent<br>` +
+      `× (${usd(v.human, 2)} − ${usd(v.agent, 2)}) per call`;
+  }
+  ids.forEach(id => document.getElementById(id).addEventListener("input", roi));
+  roi();
+
+  // Study mode
+  const studyBtn = document.getElementById("studyBtn");
+  function toggleStudy(on) {
+    const value = on ?? !document.body.classList.contains("study-on");
+    document.body.classList.toggle("study-on", value);
+    studyBtn.setAttribute("aria-pressed", value);
+    try { localStorage.setItem("study", value ? "1" : "0"); } catch (e) {}
+  }
+  studyBtn.addEventListener("click", () => toggleStudy());
+  try { if (localStorage.getItem("study") === "1") toggleStudy(true); } catch (e) {}
+
+  // Slide navigation
+  const slides = [...document.querySelectorAll(".slide")];
+  const dots = document.getElementById("dots");
+  let current = 0;
+  slides.forEach((s, i) => {
+    const d = document.createElement("button");
+    d.className = "dot";
+    d.title = s.dataset.title;
+    d.setAttribute("aria-label", `Go to slide ${i + 1}: ${s.dataset.title}`);
+    d.addEventListener("click", () => go(i));
+    dots.appendChild(d);
+  });
+  function go(i) {
+    current = Math.max(0, Math.min(slides.length - 1, i));
+    slides.forEach((s, j) => { s.classList.toggle("active", j === current); s.setAttribute("aria-hidden", j !== current); });
+    [...dots.children].forEach((d, j) => { d.classList.toggle("active", j === current); d.setAttribute("aria-current", j === current ? "step" : "false"); });
+    document.getElementById("counter").textContent = `${current + 1} / ${slides.length} · ${slides[current].dataset.title}`;
+    document.getElementById("prev").disabled = current === 0;
+    document.getElementById("next").disabled = current === slides.length - 1;
+    slides[current].scrollTop = 0;
+    if (slides[current].dataset.title !== "Pipeline, step by step") stopPlay();
+    history.replaceState(null, "", "#" + (current + 1));
+  }
+  document.getElementById("prev").addEventListener("click", () => go(current - 1));
+  document.getElementById("next").addEventListener("click", () => go(current + 1));
+  document.addEventListener("keydown", e => {
+    if (e.target.tagName === "INPUT" || e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key;
+    if (["ArrowRight", "PageDown"].includes(k)) { e.preventDefault(); go(current + 1); }
+    else if (["ArrowLeft", "PageUp"].includes(k)) { e.preventDefault(); go(current - 1); }
+    else if (k === "Home") go(0);
+    else if (k === "End") go(slides.length - 1);
+    else if (k === "s" || k === "S") toggleStudy();
+    else if (k === "p" || k === "P") { go(3); timer ? stopPlay() : startPlay(); }
+  });
+  const start = parseInt(location.hash.slice(1), 10);
+  go(Number.isFinite(start) ? start - 1 : 0);
+</script>
+</body>
+</html>
